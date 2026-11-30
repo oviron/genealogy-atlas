@@ -125,6 +125,40 @@ describe('tree layout engine', () => {
       }
     }
   });
+
+  it('aligns asymmetric multi-generation pedigrees strictly by exact generation and separates paternal/maternal branches', () => {
+    const ds = parseJsonBundle(
+      {
+        config: { title: 'Asymmetric Pedigree' },
+        people: {
+          ROOT: { id: 'ROOT', names: { given: 'Child' }, sex: 'M', families_as_child: ['F_PAR'] },
+          DAD: { id: 'DAD', names: { given: 'Father' }, sex: 'M', families_as_child: ['F_DAD1'], families_as_spouse: ['F_PAR'] },
+          MOM: { id: 'MOM', names: { given: 'Mother' }, sex: 'F', families_as_child: ['F_MOM1'], families_as_spouse: ['F_PAR'] },
+          D_GP: { id: 'D_GP', names: { given: 'DadGP' }, sex: 'M', families_as_child: ['F_DAD2'], families_as_spouse: ['F_DAD1'] },
+          D_GGP: { id: 'D_GGP', names: { given: 'DadGGP' }, sex: 'M', families_as_child: ['F_DAD3'], families_as_spouse: ['F_DAD2'] },
+          D_GGGP: { id: 'D_GGGP', names: { given: 'DadGGGP' }, sex: 'M', families_as_spouse: ['F_DAD3'] },
+          M_GP: { id: 'M_GP', names: { given: 'MomGP' }, sex: 'M', families_as_spouse: ['F_MOM1'] },
+        },
+        families: {
+          F_PAR: { id: 'F_PAR', partner1: 'DAD', partner2: 'MOM', children: ['ROOT'] },
+          F_DAD1: { id: 'F_DAD1', partner1: 'D_GP', partner2: null, children: ['DAD'] },
+          F_DAD2: { id: 'F_DAD2', partner1: 'D_GGP', partner2: null, children: ['D_GP'] },
+          F_DAD3: { id: 'F_DAD3', partner1: 'D_GGGP', partner2: null, children: ['D_GGP'] },
+          F_MOM1: { id: 'F_MOM1', partner1: 'M_GP', partner2: null, children: ['MOM'] },
+        },
+      },
+      'asymmetric.json',
+    );
+    const layout = computeTreeLayout(ds, { orientation: 'top-down' });
+    // Mom's father (M_GP) MUST sit on the SAME generation as Dad's father (D_GP), NOT pushed up to Gen 0 with DadGGGP!
+    expect(layout.nodesById.M_GP.generation).toBe(layout.nodesById.D_GP.generation);
+    expect(layout.nodesById.D_GGGP.generation).toBe(0);
+    expect(layout.nodesById.DAD.generation).toBe(layout.nodesById.MOM.generation);
+    expect(layout.nodesById.ROOT.generation).toBe(layout.nodesById.DAD.generation + 1);
+    // Paternal branch stays strictly to the left of maternal branch
+    expect(layout.nodesById.D_GP.x).toBeLessThan(layout.nodesById.M_GP.x);
+    expect(layout.nodesById.DAD.x).toBeLessThan(layout.nodesById.MOM.x);
+  });
 });
 
 describe('kinship & FAN analysis', () => {

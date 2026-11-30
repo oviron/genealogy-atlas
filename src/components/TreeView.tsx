@@ -57,6 +57,7 @@ export function TreeView({
   const [showUnlinked, setShowUnlinked] = useState(true);
   const [branchFilter, setBranchFilter] = useState<number | null>(null);
   const [kinshipTargetId, setKinshipTargetId] = useState<string | null>(null);
+  const [hoveredPersonId, setHoveredPersonId] = useState<string | null>(null);
 
   const [transform, setTransform] = useState({ x: 40, y: 40, scale: 0.92 });
   const [isDragging, setIsDragging] = useState(false);
@@ -239,6 +240,13 @@ export function TreeView({
   const highlightActive = Boolean(lineage || (kinshipPath && kinshipPath.found));
   const highlightedPeople = kinshipPath?.found ? kinshipPath.personIds : lineage?.personIds || null;
   const highlightedFamilies = kinshipPath?.found ? kinshipPath.familyIds : lineage?.familyIds || null;
+
+  const hoveredFamilies = useMemo(() => {
+    if (!hoveredPersonId) return null;
+    const p = dataset.people[hoveredPersonId];
+    if (!p) return null;
+    return new Set<string>([...(p.families_as_child || []), ...(p.families_as_spouse || [])]);
+  }, [dataset.people, hoveredPersonId]);
 
   const handleCardClick = (pid: string) => {
     if (kinshipStartId && pid !== kinshipStartId) {
@@ -439,6 +447,31 @@ export function TreeView({
           height: layout.bounds.height,
         }}
       >
+        {/* Subtle generation guide bands & labels in top-down mode */}
+        {orientation === 'top-down' && layout.generations.length > 1 && (
+          <div className="absolute inset-0 pointer-events-none">
+            {layout.generations.map((gb) => (
+              <div
+                key={gb.generation}
+                className="absolute left-0 right-0 flex items-center"
+                style={{ top: gb.y, height: gb.height }}
+              >
+                <div className="w-[96px] pl-3 pr-2 shrink-0 flex flex-col items-end justify-center text-right opacity-60">
+                  <span className="font-serif-editorial text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    {locale === 'ru' ? `Пок. ${gb.generation + 1}` : `Gen ${gb.generation + 1}`}
+                  </span>
+                  {gb.yearLabel && (
+                    <span className="font-mono-code text-[10px] text-[var(--ink-muted)]">
+                      {gb.yearLabel}
+                    </span>
+                  )}
+                </div>
+                <div className="flex-1 h-px border-t border-dashed border-[var(--border)]/45" />
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* SVG Edges Layer */}
         <svg
           width={layout.bounds.width}
@@ -450,6 +483,10 @@ export function TreeView({
               highlightActive &&
               highlightedFamilies?.has(edge.familyId) &&
               (!edge.toPersonId || highlightedPeople?.has(edge.toPersonId));
+            const isHovered =
+              !highlightActive &&
+              Boolean(hoveredFamilies?.has(edge.familyId)) &&
+              (!edge.toPersonId || edge.toPersonId === hoveredPersonId || dataset.families[edge.familyId]?.partner1 === hoveredPersonId || dataset.families[edge.familyId]?.partner2 === hoveredPersonId);
             const dimmed = highlightActive && !isHighlighted;
             return (
               <path
@@ -457,15 +494,13 @@ export function TreeView({
                 d={edge.d}
                 fill="none"
                 stroke={
-                  isHighlighted
+                  isHighlighted || isHovered
                     ? 'var(--accent)'
-                    : edge.kind === 'spouse'
-                      ? 'var(--border-strong)'
-                      : 'var(--border-strong)'
+                    : 'var(--border-strong)'
                 }
-                strokeWidth={isHighlighted ? 2.8 : edge.kind === 'spouse' ? 2 : 1.65}
-                strokeDasharray={edge.kind === 'spouse' && !isHighlighted ? '4 3' : undefined}
-                opacity={dimmed ? 0.16 : isHighlighted ? 1 : 0.85}
+                strokeWidth={isHighlighted ? 2.8 : isHovered ? 2.4 : edge.kind === 'spouse' ? 2 : 1.65}
+                strokeDasharray={edge.kind === 'spouse' && !isHighlighted && !isHovered ? '4 3' : undefined}
+                opacity={dimmed ? 0.16 : isHighlighted || isHovered ? 1 : 0.82}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -523,6 +558,8 @@ export function TreeView({
                 e.stopPropagation();
                 centerOnPerson(p.id, 1.08);
               }}
+              onMouseEnter={() => setHoveredPersonId(p.id)}
+              onMouseLeave={() => setHoveredPersonId((cur) => (cur === p.id ? null : cur))}
               className="group absolute text-left rounded-xl border transition-all duration-150 cursor-pointer overflow-hidden flex items-stretch"
               style={{
                 left: node.x,
