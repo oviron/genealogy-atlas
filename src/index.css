@@ -1,0 +1,150 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+  --bg: #f6f2ea;
+  --bg-subtle: #ede7db;
+  --surface: #fffdf9;
+  --surface-elevated: #ffffff;
+  --ink: #1e1b18;
+  --ink-secondary: #5c544a;
+  --ink-muted: #8a8175;
+  --border: #dcd4c6;
+  --border-strong: #c4b8a5;
+  --accent: #8e3b2e;
+  --accent-soft: #f5e6e2;
+  --accent-ink: #ffffff;
+
+  --fact: #2a6344;
+  --fact-bg: #e3f0e8;
+  --probable: #28577f;
+  --probable-bg: #e1ecf5;
+  --hypothesis: #9c6712;
+  --hypothesis-bg: #f8edd6;
+  --lead: #6e6357;
+  --lead-bg: #eee9e1;
+  --rejected: #963535;
+  --rejected-bg: #f6e3e3;
+
+  --canvas-dot: rgba(122, 108, 90, 0.22);
+  --shadow-card: 0 2px 10px rgba(38, 30, 20, 0.06), 0 1px 2px rgba(38, 30, 20, 0.05);
+  --shadow-float: 0 12px 32px rgba(30, 24, 16, 0.14), 0 2px 8px rgba(30, 24, 16, 0.08);
+}
+
+.dark {
+  --bg: #141210;
+  --bg-subtle: #1d1a16;
+  --surface: #211e1a;
+  --surface-elevated: #2a2621;
+  --ink: #f0ebe2;
+  --ink-secondary: #b9afa0;
+  --ink-muted: #857c70;
+  --border: #38322b;
+  --border-strong: #51483e;
+  --accent: #e0836c;
+  --accent-soft: rgba(224, 131, 108, 0.16);
+  --accent-ink: #191310;
+
+  --fact: #7fd09e;
+  --fact-bg: rgba(42, 99, 68, 0.28);
+  --probable: #8cc0ec;
+  --probable-bg: rgba(40, 87, 127, 0.3);
+  --hypothesis: #ecc168;
+  --hypothesis-bg: rgba(156, 103, 18, 0.3);
+  --lead: #b7aca0;
+  --lead-bg: rgba(110, 99, 87, 0.28);
+  --rejected: #eb8a8a;
+  --rejected-bg: rgba(150, 53, 53, 0.3);
+
+  --canvas-dot: rgba(215, 200, 178, 0.12);
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-serif-editorial {
+  font-family: 'Literata', Georgia, 'Times New Roman', serif;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.atlas-canvas-bg {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--canvas-dot) 1.15px, transparent 1.15px);
+  background-size: 24px 24px;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+/* Leaflet archival polish */
+.leaflet-container {
+  background: var(--bg-subtle) !important;
+  font-family: inherit !important;
+}
+.leaflet-tile-pane {
+  filter: sepia(14%) saturate(82%) contrast(97%);
+}
+.dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(88%) saturate(70%);
+}
+.dark .leaflet-bar {
+  border-color: var(--border) !important;
+}
+.dark .leaflet-bar a,
+.dark .leaflet-bar a:hover {
+  background-color: var(--surface) !important;
+  color: var(--ink) !important;
+  border-bottom-color: var(--border) !important;
+}
+.dark .leaflet-bar a:hover {
+  background-color: var(--surface-elevated) !important;
+}
+.leaflet-popup-content-wrapper {
+  background: var(--surface-elevated) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--shadow-float) !important;
+}
+.leaflet-popup-tip {
+  background: var(--surface-elevated) !important;
+}
+.dark .leaflet-control-attribution {
+  background: rgba(20, 18, 16, 0.82) !important;
+  color: var(--ink-muted) !important;
+}
+.dark .leaflet-control-attribution a {
+  color: var(--ink-secondary) !important;
+}
