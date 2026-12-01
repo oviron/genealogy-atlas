@@ -190,6 +190,71 @@ describe('tree layout engine', () => {
     expect(layout.nodesById.D_GP.x).toBeLessThan(layout.nodesById.M_GP.x);
     expect(layout.nodesById.DAD.x).toBeLessThan(layout.nodesById.MOM.x);
   });
+
+  it('prevents upper-generation overhang across paternal/maternal split and supports pedigreeOnly mode', () => {
+    const ds = parseJsonBundle(
+      {
+        config: { title: 'Deep Maternal vs Shallow Paternal' },
+        people: {
+          ROOT: { id: 'ROOT', names: { given: 'Child', surname: 'Pat' }, sex: 'M', families_as_child: ['F_PAR'] },
+          DAD: { id: 'DAD', names: { given: 'Father', surname: 'Pat' }, sex: 'M', families_as_child: ['F_DAD'], families_as_spouse: ['F_PAR'] },
+          MOM: { id: 'MOM', names: { given: 'Mother', surname: 'Pat', maiden: 'Mat' }, sex: 'F', families_as_child: ['F_MOM'], families_as_spouse: ['F_PAR'] },
+          DAD_F: { id: 'DAD_F', names: { given: 'PatGrandpa', surname: 'Pat' }, sex: 'M', families_as_spouse: ['F_DAD'] },
+          DAD_SIB: { id: 'DAD_SIB', names: { given: 'PatUncle', surname: 'Pat' }, sex: 'M', families_as_child: ['F_DAD'] },
+          MOM_F: { id: 'MOM_F', names: { given: 'MatGrandpa', surname: 'Mat' }, sex: 'M', families_as_child: ['F_MAT2'], families_as_spouse: ['F_MOM'] },
+          MOM_M: { id: 'MOM_M', names: { given: 'MatGrandma', surname: 'Mat' }, sex: 'F', families_as_spouse: ['F_MOM'] },
+          MOM_AUNT: { id: 'MOM_AUNT', names: { given: 'MatAunt', surname: 'Mat' }, sex: 'F', families_as_child: ['F_MOM'], families_as_spouse: ['F_AUNT'] },
+          MOM_AUNT_H: { id: 'MOM_AUNT_H', names: { given: 'UncleInLaw', surname: 'Other' }, sex: 'M', families_as_spouse: ['F_AUNT'] },
+          MAT_GGP: { id: 'MAT_GGP', names: { given: 'MatGGP', surname: 'Mat' }, sex: 'M', families_as_child: ['F_MAT3'], families_as_spouse: ['F_MAT2'] },
+          MAT_GGGP: { id: 'MAT_GGGP', names: { given: 'MatGGGP', surname: 'Mat' }, sex: 'M', families_as_spouse: ['F_MAT3'] },
+        },
+        families: {
+          F_PAR: { id: 'F_PAR', partner1: 'DAD', partner2: 'MOM', children: ['ROOT'] },
+          F_DAD: { id: 'F_DAD', partner1: 'DAD_F', partner2: null, children: ['DAD', 'DAD_SIB'] },
+          F_MOM: { id: 'F_MOM', partner1: 'MOM_F', partner2: 'MOM_M', children: ['MOM', 'MOM_AUNT'] },
+          F_AUNT: { id: 'F_AUNT', partner1: 'MOM_AUNT_H', partner2: 'MOM_AUNT', children: [] },
+          F_MAT2: { id: 'F_MAT2', partner1: 'MAT_GGP', partner2: null, children: ['MOM_F'] },
+          F_MAT3: { id: 'F_MAT3', partner1: 'MAT_GGGP', partner2: null, children: ['MAT_GGP'] },
+        },
+      },
+      'split-test.json',
+    );
+
+    const fullLayout = computeTreeLayout(ds, { orientation: 'top-down', density: 'detailed' });
+    expect(fullLayout.rootSplits.length).toBe(1);
+    const split = fullLayout.rootSplits[0];
+
+    const paternalNodes = fullLayout.nodes.filter((n) => n.branchSide === 'paternal');
+    const maternalNodes = fullLayout.nodes.filter((n) => n.branchSide === 'maternal');
+    expect(paternalNodes.length).toBeGreaterThanOrEqual(2);
+    expect(maternalNodes.length).toBeGreaterThanOrEqual(4);
+
+    const maxPatX = Math.max(...paternalNodes.map((n) => n.x + n.width));
+    const minMatX = Math.min(...maternalNodes.map((n) => n.x));
+    expect(maxPatX + 40).toBeLessThanOrEqual(minMatX);
+    expect(split.paternalMaxX).toBeLessThan(split.seamX);
+    expect(split.seamX).toBeLessThan(split.maternalMinX);
+
+    // Pairwise zero overlaps in full mode
+    for (let i = 0; i < fullLayout.nodes.length; i++) {
+      for (let j = i + 1; j < fullLayout.nodes.length; j++) {
+        const a = fullLayout.nodes[i];
+        const b = fullLayout.nodes[j];
+        expect(a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y).toBe(false);
+      }
+    }
+
+    // pedigreeOnly excludes collateral aunts/uncles and preserves strict branch separation
+    const pedLayout = computeTreeLayout(ds, { orientation: 'top-down', density: 'detailed', pedigreeOnly: true });
+    expect(pedLayout.nodesById.DAD_SIB).toBeUndefined();
+    expect(pedLayout.nodesById.MOM_AUNT).toBeUndefined();
+    expect(pedLayout.nodesById.MOM_AUNT_H).toBeUndefined();
+    expect(pedLayout.nodesById.ROOT).toBeDefined();
+    expect(pedLayout.nodesById.MAT_GGGP).toBeDefined();
+    expect(pedLayout.rootSplits.length).toBe(1);
+    expect(pedLayout.rootSplits[0].paternalMaxX).toBeLessThan(pedLayout.rootSplits[0].seamX);
+    expect(pedLayout.rootSplits[0].seamX).toBeLessThan(pedLayout.rootSplits[0].maternalMinX);
+  });
 });
 
 describe('kinship & FAN analysis', () => {

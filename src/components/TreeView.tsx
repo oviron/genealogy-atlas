@@ -54,6 +54,7 @@ export function TreeView({
 
   const [orientation, setOrientation] = useState<TreeOrientation>('top-down');
   const [density, setDensity] = useState<TreeDensity>('detailed');
+  const [pedigreeOnly, setPedigreeOnly] = useState(false);
   const [showUnlinked, setShowUnlinked] = useState(true);
   const [branchFilter, setBranchFilter] = useState<number | null>(null);
   const [kinshipTargetId, setKinshipTargetId] = useState<string | null>(null);
@@ -87,8 +88,9 @@ export function TreeView({
         density,
         showUnlinked,
         branchFilter,
+        pedigreeOnly,
       }),
-    [dataset, orientation, density, showUnlinked, branchFilter],
+    [dataset, orientation, density, showUnlinked, branchFilter, pedigreeOnly],
   );
 
   const lineage = useMemo(
@@ -118,7 +120,7 @@ export function TreeView({
     const padBottom = layout.nodes.length > 4 && vw >= 1024 ? 116 : 72;
     const availW = Math.max(120, vw - padX * 2);
     const availH = Math.max(120, vh - padTop - padBottom);
-    const scale = Math.max(0.22, Math.min(1.05, Math.min(availW / contentW, availH / contentH)));
+    const scale = Math.max(0.13, Math.min(1.05, Math.min(availW / contentW, availH / contentH)));
     const x = padX + (availW - contentW * scale) / 2 - minX * scale;
     const y = padTop + (availH - contentH * scale) / 2 - minY * scale;
     setTransform({ x, y, scale });
@@ -170,11 +172,13 @@ export function TreeView({
     if (focusRequestTick > 0 && selectedPersonId) {
       if (branchFilter !== null && !layout.nodesById[selectedPersonId]) {
         setBranchFilter(null);
+      } else if (pedigreeOnly && !layout.nodesById[selectedPersonId]) {
+        setPedigreeOnly(false);
       } else {
         centerOnPerson(selectedPersonId, 0.96);
       }
     }
-  }, [focusRequestTick, selectedPersonId, centerOnPerson, branchFilter, layout.nodesById]);
+  }, [focusRequestTick, selectedPersonId, centerOnPerson, branchFilter, pedigreeOnly, layout.nodesById]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
@@ -185,7 +189,7 @@ export function TreeView({
     const my = e.clientY - rect.top;
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
     setTransform((prev) => {
-      const nextScale = Math.max(0.18, Math.min(2.4, prev.scale * factor));
+      const nextScale = Math.max(0.12, Math.min(2.4, prev.scale * factor));
       const ratio = nextScale / prev.scale;
       return {
         scale: nextScale,
@@ -227,7 +231,7 @@ export function TreeView({
     const cx = el.clientWidth / 2;
     const cy = el.clientHeight / 2;
     setTransform((prev) => {
-      const nextScale = Math.max(0.18, Math.min(2.4, prev.scale * factor));
+      const nextScale = Math.max(0.12, Math.min(2.4, prev.scale * factor));
       const ratio = nextScale / prev.scale;
       return {
         scale: nextScale,
@@ -328,7 +332,32 @@ export function TreeView({
         </div>
 
         {/* Layout controls */}
-        <div className="flex items-center gap-1.5 pointer-events-auto">
+        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+          <div className="flex items-center p-1 rounded-xl bg-[var(--surface)]/92 backdrop-blur-md border border-[var(--border)] shadow-sm">
+            <button
+              type="button"
+              onClick={() => setPedigreeOnly(false)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                !pedigreeOnly
+                  ? 'bg-[var(--bg-subtle)] text-[var(--ink)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {t.tree.fullTree}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPedigreeOnly(true)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                pedigreeOnly
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {t.tree.directAncestors}
+            </button>
+          </div>
+
           <div className="flex items-center p-1 rounded-xl bg-[var(--surface)]/92 backdrop-blur-md border border-[var(--border)] shadow-sm">
             <button
               type="button"
@@ -472,6 +501,49 @@ export function TreeView({
           </div>
         )}
 
+        {/* Paternal / Maternal dividing axis and branch labels */}
+        {orientation === 'top-down' &&
+          layout.rootSplits.map((split) => (
+            <div key={`split-${split.componentId}`} className="pointer-events-none">
+              <div
+                className="absolute"
+                style={{
+                  left: split.seamX,
+                  top: split.minY - 44,
+                  height: split.maxY - split.minY + 56,
+                  borderLeft: '1.5px dashed var(--border-strong)',
+                  opacity: 0.45,
+                }}
+              />
+              <div
+                className="absolute -translate-x-full px-3 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap backdrop-blur-xs shadow-xs"
+                style={{
+                  left: split.seamX - 18,
+                  top: split.minY - 48,
+                  color: 'var(--branch-paternal)',
+                  backgroundColor: 'var(--branch-paternal-soft)',
+                  borderColor: 'color-mix(in srgb, var(--branch-paternal) 30%, transparent)',
+                }}
+              >
+                ← {t.tree.paternalLine}
+                {split.paternalLabel ? ` · ${split.paternalLabel}` : ''}
+              </div>
+              <div
+                className="absolute px-3 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap backdrop-blur-xs shadow-xs"
+                style={{
+                  left: split.seamX + 18,
+                  top: split.minY - 48,
+                  color: 'var(--branch-maternal)',
+                  backgroundColor: 'var(--branch-maternal-soft)',
+                  borderColor: 'color-mix(in srgb, var(--branch-maternal) 30%, transparent)',
+                }}
+              >
+                {t.tree.maternalLine}
+                {split.maternalLabel ? ` · ${split.maternalLabel}` : ''} →
+              </div>
+            </div>
+          ))}
+
         {/* SVG Edges Layer */}
         <svg
           width={layout.bounds.width}
@@ -488,19 +560,29 @@ export function TreeView({
               Boolean(hoveredFamilies?.has(edge.familyId)) &&
               (!edge.toPersonId || edge.toPersonId === hoveredPersonId || dataset.families[edge.familyId]?.partner1 === hoveredPersonId || dataset.families[edge.familyId]?.partner2 === hoveredPersonId);
             const dimmed = highlightActive && !isHighlighted;
+            const defaultStroke =
+              edge.branchSide === 'paternal'
+                ? 'var(--branch-paternal)'
+                : edge.branchSide === 'maternal'
+                  ? 'var(--branch-maternal)'
+                  : 'var(--border-strong)';
             return (
               <path
                 key={edge.id}
                 d={edge.d}
                 fill="none"
-                stroke={
-                  isHighlighted || isHovered
-                    ? 'var(--accent)'
-                    : 'var(--border-strong)'
-                }
+                stroke={isHighlighted || isHovered ? 'var(--accent)' : defaultStroke}
                 strokeWidth={isHighlighted ? 2.8 : isHovered ? 2.4 : edge.kind === 'spouse' ? 2 : 1.65}
                 strokeDasharray={edge.kind === 'spouse' && !isHighlighted && !isHovered ? '4 3' : undefined}
-                opacity={dimmed ? 0.16 : isHighlighted || isHovered ? 1 : 0.82}
+                opacity={
+                  dimmed
+                    ? 0.16
+                    : isHighlighted || isHovered
+                      ? 1
+                      : edge.branchSide && edge.branchSide !== 'root'
+                        ? 0.72
+                        : 0.82
+                }
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />

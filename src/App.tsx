@@ -37,7 +37,7 @@ import { ImportModal, extractDroppedFiles } from './components/ImportModal';
 import { CommandSearch } from './components/CommandSearch';
 
 export function App() {
-  const [rawDataset, setRawDataset] = useState<AtlasDataset>(() => createDemoDataset());
+  const [rawDataset, setRawDataset] = useState<AtlasDataset | null>(null);
   const [locale, setLocale] = useState<Locale>(() => detectLocaleFromConfig());
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -46,8 +46,8 @@ export function App() {
   const [privacyMode, setPrivacyMode] = useState(false);
 
   const [view, setView] = useState<AtlasView>('tree');
-  const [selectedPersonId, setSelectedPersonId] = useState<string | null>('P0009');
-  const [selectionHistory, setSelectionHistory] = useState<string[]>(['P0009']);
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [selectionHistory, setSelectionHistory] = useState<string[]>([]);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [lineageRootId, setLineageRootId] = useState<string | null>(null);
   const [kinshipStartId, setKinshipStartId] = useState<string | null>(null);
@@ -70,20 +70,35 @@ export function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  // Check if a local genkit workspace was mounted via GENKIT_WORKSPACE env var
+  // Check if a local genkit workspace was mounted via GENKIT_WORKSPACE env var before falling back to demo
   useEffect(() => {
     let cancelled = false;
-    loadFromLocalWorkspaceEndpoint().then((localDs) => {
-      if (cancelled || !localDs) return;
-      setRawDataset((prev) => {
-        revokeDatasetBlobs(prev);
-        return localDs;
+    loadFromLocalWorkspaceEndpoint()
+      .then((localDs) => {
+        if (cancelled) return;
+        if (localDs) {
+          setRawDataset((prev) => {
+            if (prev) revokeDatasetBlobs(prev);
+            return localDs;
+          });
+          setLocale(detectLocaleFromConfig(localDs.config.language));
+          const firstId = Object.keys(localDs.people)[0] || null;
+          setSelectedPersonId(firstId);
+          setSelectionHistory(firstId ? [firstId] : []);
+          return;
+        }
+        const demo = createDemoDataset();
+        setRawDataset(demo);
+        setSelectedPersonId('P0009');
+        setSelectionHistory(['P0009']);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const demo = createDemoDataset();
+        setRawDataset(demo);
+        setSelectedPersonId('P0009');
+        setSelectionHistory(['P0009']);
       });
-      setLocale(detectLocaleFromConfig(localDs.config.language));
-      const firstId = Object.keys(localDs.people)[0] || null;
-      setSelectedPersonId(firstId);
-      setSelectionHistory(firstId ? [firstId] : []);
-    });
     return () => {
       cancelled = true;
     };
@@ -102,15 +117,15 @@ export function App() {
   }, []);
 
   const activeDataset = useMemo(
-    () => (privacyMode ? applyPrivacyRedaction(rawDataset, locale) : rawDataset),
+    () => (rawDataset ? (privacyMode ? applyPrivacyRedaction(rawDataset, locale) : rawDataset) : null),
     [rawDataset, privacyMode, locale],
   );
 
-  const mediaCount = useMemo(() => collectAllMedia(activeDataset).length, [activeDataset]);
+  const mediaCount = useMemo(() => (activeDataset ? collectAllMedia(activeDataset).length : 0), [activeDataset]);
 
   const handleDatasetLoaded = useCallback((nextDs: AtlasDataset) => {
     setRawDataset((prev) => {
-      revokeDatasetBlobs(prev);
+      if (prev) revokeDatasetBlobs(prev);
       return nextDs;
     });
     if (nextDs.config.language) {
@@ -170,6 +185,7 @@ export function App() {
   }, []);
 
   const handleExportJson = () => {
+    if (!activeDataset) return;
     const json = exportPortableJson(activeDataset);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -183,6 +199,19 @@ export function App() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (!activeDataset) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[var(--bg)] text-[var(--ink)] gap-3 select-none">
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center shadow-xs animate-pulse">
+          <Compass className="w-5 h-5" />
+        </div>
+        <div className="text-xs font-mono-code text-[var(--ink-muted)] tracking-wide">
+          {t.actions.loadingWorkspace}
+        </div>
+      </div>
+    );
+  }
 
   const navItems: Array<{ key: AtlasView; label: string; icon: typeof GitBranch }> = [
     { key: 'tree', label: t.views.tree, icon: GitBranch },

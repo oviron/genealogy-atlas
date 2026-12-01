@@ -3,6 +3,7 @@ import { extractYear, getDisplayName } from './dates';
 
 export type TreeOrientation = 'top-down' | 'left-right';
 export type TreeDensity = 'detailed' | 'compact';
+export type BranchSide = 'paternal' | 'maternal' | 'root';
 
 export interface LayoutPersonNode {
   id: string;
@@ -13,6 +14,7 @@ export interface LayoutPersonNode {
   height: number;
   generation: number;
   componentId: number;
+  branchSide?: BranchSide;
 }
 
 export interface LayoutMarriageNode {
@@ -34,6 +36,7 @@ export interface LayoutEdge {
   toPersonId?: string;
   d: string;
   componentId: number;
+  branchSide?: BranchSide;
 }
 
 export interface GenerationBand {
@@ -55,6 +58,20 @@ export interface TreeBranchInfo {
   isSolo: boolean;
 }
 
+export interface RootBranchSplit {
+  componentId: number;
+  anchorId: string;
+  seamX: number;
+  minY: number;
+  maxY: number;
+  paternalLabel: string;
+  maternalLabel: string;
+  paternalMinX: number;
+  paternalMaxX: number;
+  maternalMinX: number;
+  maternalMaxX: number;
+}
+
 export interface TreeLayoutResult {
   nodes: LayoutPersonNode[];
   nodesById: Record<string, LayoutPersonNode>;
@@ -62,6 +79,7 @@ export interface TreeLayoutResult {
   edges: LayoutEdge[];
   generations: GenerationBand[];
   branches: TreeBranchInfo[];
+  rootSplits: RootBranchSplit[];
   bounds: { width: number; height: number };
   generationCount: number;
   unlinkedCount: number;
@@ -73,6 +91,7 @@ export interface TreeLayoutOptions {
   showUnlinked?: boolean;
   branchFilter?: number | null;
   focusRootId?: string | null;
+  pedigreeOnly?: boolean;
 }
 
 interface ContourBlock {
@@ -114,9 +133,19 @@ function absorbBlock(target: ContourBlock, source: ContourBlock): void {
 
 /**
  * Computes the minimal rightward shift for `right` so it never overlaps `left`
- * at any shared generation (or adjacent generation to prevent branch crossings).
+ * at any shared generation (or globally across all generations when `strictColumns` is set).
  */
-function computeSideBySideShift(left: ContourBlock, right: ContourBlock, gap: number): number {
+function computeSideBySideShift(
+  left: ContourBlock,
+  right: ContourBlock,
+  gap: number,
+  strictColumns = false,
+): number {
+  if (strictColumns) {
+    const overallLeftMax = Math.max(...left.maxEdge.values());
+    const overallRightMin = Math.min(...right.minEdge.values());
+    return overallLeftMax + gap - overallRightMin;
+  }
   let maxRequired = -Infinity;
   for (const [g, lMax] of left.maxEdge) {
     const rMin = right.minEdge.get(g);
@@ -133,8 +162,13 @@ function computeSideBySideShift(left: ContourBlock, right: ContourBlock, gap: nu
   return maxRequired;
 }
 
-function mergeSideBySide(left: ContourBlock, right: ContourBlock, gap: number): ContourBlock {
-  const shift = computeSideBySideShift(left, right, gap);
+function mergeSideBySide(
+  left: ContourBlock,
+  right: ContourBlock,
+  gap: number,
+  strictColumns = false,
+): ContourBlock {
+  const shift = computeSideBySideShift(left, right, gap, strictColumns);
   shiftBlock(right, shift);
   const merged: ContourBlock = {
     centers: new Map(left.centers),
@@ -224,6 +258,101 @@ function assignExactGenerations(
   return gen;
 }
 
+function countPersonAncestors(dataset: AtlasDataset, startId: string): number {
+  const seen = new Set<string>([startId]);
+  const q = [startId];
+  while (q.length > 0) {
+    const cur = q.shift()!;
+    for (const fid of dataset.people[cur]?.families_as_child || []) {
+      const fam = dataset.families[fid];
+      if (!fam) continue;
+      for (const par of [fam.partner1, fam.partner2]) {
+        if (par && dataset.people[par] && !seen.has(par)) {
+          seen.add(par);
+          q.push(par);
+        }
+      }
+    }
+  }
+  return seen.size - 1;
+}
+
+function pickPedigreeFocalId(dataset: AtlasDataset, focusRootId?: string | null): string | null {
+  if (focusRootId && dataset.people[focusRootId]) {
+    const hasParents = (dataset.people[focusRootId].families_as_child || []).some((fid) => {
+      const fam = dataset.families[fid];
+      return Boolean(fam && ((fam.partner1 && dataset.people[fam.partner1]) || (fam.partner2 && dataset.people[fam.partner2])));
+    });
+    if (hasParents) return focusRootId;
+  }
+
+  let bestId: string | null = null;
+  let bestScore = -1;
+  for (const p of Object.values(dataset.people)) {
+    const anc = countPersonAncestors(dataset, p.id);
+    const by = extractYear(p.birth?.date) ?? 0;
+    const score = anc * 10000 + by;
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = p.id;
+    }
+  }
+  return bestId;
+}
+
+function filterDirectPedigreeDataset(dataset: AtlasDataset, focusRootId?: string | null): AtlasDataset {
+  const focalId = pickPedigreeFocalId(dataset, focusRootId);
+  if (!focalId) return dataset;
+
+  const directSet = new Set<string>([focalId]);
+  const q = [focalId];
+  while (q.length > 0) {
+    const cur = q.shift()!;
+    for (const fid of dataset.people[cur]?.families_as_child || []) {
+      const fam = dataset.families[fid];
+      if (!fam) continue;
+      for (const par of [fam.partner1, fam.partner2]) {
+        if (par && dataset.people[par] && !directSet.has(par)) {
+          directSet.add(par);
+          q.push(par);
+        }
+      }
+    }
+  }
+
+  const keptFamilies: Record<string, Family> = {};
+  for (const fam of Object.values(dataset.families)) {
+    const children = (fam.children || []).filter((cid) => directSet.has(cid));
+    if (children.length === 0) continue;
+    const partner1 = fam.partner1 && directSet.has(fam.partner1) ? fam.partner1 : null;
+    const partner2 = fam.partner2 && directSet.has(fam.partner2) ? fam.partner2 : null;
+    if (!partner1 && !partner2) continue;
+    keptFamilies[fam.id] = {
+      ...fam,
+      partner1,
+      partner2,
+      children,
+    };
+  }
+
+  const keptPeople: Record<string, Person> = {};
+  for (const id of directSet) {
+    const p = dataset.people[id];
+    if (!p) continue;
+    keptPeople[id] = {
+      ...p,
+      families_as_child: (p.families_as_child || []).filter((fid) => Boolean(keptFamilies[fid])),
+      families_as_spouse: (p.families_as_spouse || []).filter((fid) => Boolean(keptFamilies[fid])),
+    };
+  }
+
+  return {
+    ...dataset,
+    people: keptPeople,
+    families: keptFamilies,
+  };
+}
+
 /**
  * Deterministic pedigree-aware, contour-packed family tree layout engine.
  * - Uses exact BFS generation alignment (so different centuries never mix on the same row)
@@ -231,17 +360,20 @@ function assignExactGenerations(
  * - Pulls spouses cleanly together with marriage pills and centers parents over children
  * - Staggers parent-child bus lanes per generation so different families' edges never fuse visually
  */
-export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOptions = {}): TreeLayoutResult {
+export function computeTreeLayout(rawDataset: AtlasDataset, options: TreeLayoutOptions = {}): TreeLayoutResult {
+  const dataset = options.pedigreeOnly
+    ? filterDirectPedigreeDataset(rawDataset, options.focusRootId)
+    : rawDataset;
   const orientation: TreeOrientation = options.orientation || 'top-down';
   const density: TreeDensity = options.density || 'detailed';
-  const showUnlinked = options.showUnlinked ?? true;
+  const showUnlinked = options.pedigreeOnly ? false : (options.showUnlinked ?? true);
 
   const cardW = density === 'compact' ? 204 : 256;
   const cardH = density === 'compact' ? 70 : 104;
   const itemSize = orientation === 'top-down' ? cardW : cardH;
   const coupleGap = 44;
   const siblingGap = 32;
-  const branchGap = 64;
+  const branchGap = 76;
   const baseRankGap = orientation === 'top-down' ? (density === 'compact' ? 92 : 112) : 114;
   const componentGap = 128;
 
@@ -332,11 +464,12 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
   const marriages: LayoutMarriageNode[] = [];
   const edges: LayoutEdge[] = [];
   const branches: TreeBranchInfo[] = [];
+  const rootSplits: RootBranchSplit[] = [];
   let maxGenCount = 0;
 
-  // Leave subtle left gutter for generation row labels in top-down mode
+  // Leave subtle left gutter for generation row labels and top space for branch header pills in top-down mode
   const startMarginX = orientation === 'top-down' ? 112 : 64;
-  const startMarginY = 64;
+  const startMarginY = 92;
   let cursorPrimary = orientation === 'top-down' ? startMarginX : startMarginY;
 
   for (const comp of activeComponents) {
@@ -532,6 +665,8 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
       pid: string,
       includeSpousesAndDesc: boolean,
       outerSide: 'left' | 'right' | 'center' = 'center',
+      excludePartnerId?: string | null,
+      excludeFamilyId?: string | null,
     ): ContourBlock => {
       let selfBlock: ContourBlock;
       if (includeSpousesAndDesc) {
@@ -541,15 +676,17 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
         selfBlock = createSingleBlock(pid, gen.get(pid)!, itemSize);
       }
 
-      // Attach any OTHER unplaced spouses (remarriages) & their children on `outerSide`
+      // Attach any OTHER unplaced spouses (remarriages) & their children on `outerSide`,
+      // never stealing the co-parent from `excludeFamilyId` (who gets their own branch block).
       if (!includeSpousesAndDesc) {
         const g = gen.get(pid)!;
         const extraFams = (dataset.people[pid]?.families_as_spouse || [])
+          .filter((fid) => fid !== excludeFamilyId)
           .map((fid) => dataset.families[fid])
           .filter((f): f is Family => Boolean(f && compFamilies.includes(f)));
         for (const ef of extraFams) {
           const other = ef.partner1 === pid ? ef.partner2 : ef.partner1;
-          if (other && compSet.has(other) && !placed.has(other) && gen.get(other) === g) {
+          if (other && other !== excludePartnerId && compSet.has(other) && !placed.has(other) && gen.get(other) === g) {
             const spBlock = layoutDown(other);
             // Also lay out unplaced children of this remarriage below spBlock
             const remKids = sortByBirth(
@@ -624,20 +761,32 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
       let coupleAnchorX = childrenRowBlock.centers.get(pid)!;
 
       if (leftPar && rightPar) {
-        const bLeft = layoutUp(leftPar, false, 'left');
-        const bRight = layoutUp(rightPar, false, 'right');
-        // Merge father's entire ancestor pyramid on the LEFT and mother's entire ancestor pyramid on the RIGHT
-        parentsBlock = mergeSideBySide(bLeft, bRight, branchGap);
+        const bLeft = layoutUp(leftPar, false, 'left', rightPar, parentFam.id);
+        const bRight = layoutUp(rightPar, false, 'right', leftPar, parentFam.id);
+        // Enforce strict non-overhanging columns: father's entire pyramid stays left, mother's stays right
+        const leftMaxBeforeMerge = Math.max(...bLeft.maxEdge.values());
+        parentsBlock = mergeSideBySide(bLeft, bRight, branchGap, true);
+        const seamX = leftMaxBeforeMerge + branchGap / 2;
 
-        // Pull leftPar & rightPar cleanly together on their own generation row so every couple sits paired!
+        if (pid === anchorId) {
+          rootSplitHolder.current = {
+            anchorId,
+            leftPar,
+            rightPar,
+            seamX,
+            paternalIds: new Set(bLeft.centers.keys()),
+            maternalIds: new Set(bRight.centers.keys()),
+          };
+        }
+
+        // Pull leftPar & rightPar cleanly together around seamX so every couple sits paired without dragging one branch into the other!
         const parGen = gen.get(leftPar)!;
         const x1 = parentsBlock.centers.get(leftPar)!;
         const x2 = parentsBlock.centers.get(rightPar)!;
         const desiredDist = itemSize + coupleGap;
         if (x2 - x1 > desiredDist) {
-          const mid = (x1 + x2) / 2;
-          const targetX1 = mid - desiredDist / 2;
-          const targetX2 = mid + desiredDist / 2;
+          const targetX1 = seamX - desiredDist / 2;
+          const targetX2 = seamX + desiredDist / 2;
           let blocked = false;
           for (const [otherId, ox] of parentsBlock.centers) {
             if (otherId === leftPar || otherId === rightPar) continue;
@@ -649,16 +798,17 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
           if (!blocked) {
             const dx1 = targetX1 - x1;
             const dx2 = targetX2 - x2;
-            // Also nudge any left-side siblings/extra-spouses of leftPar or right-side of rightPar? Keep them clean!
             parentsBlock.centers.set(leftPar, targetX1);
             parentsBlock.centers.set(rightPar, targetX2);
-            // If leftPar had a remarriage spouse immediately to its left on parGen, pull that spouse along too
+            // If leftPar had an adjacent remarriage spouse immediately to its left on parGen, pull that spouse along too
             for (const efId of dataset.people[leftPar]?.families_as_spouse || []) {
               const ef = dataset.families[efId];
               const other = ef?.partner1 === leftPar ? ef.partner2 : ef?.partner1;
               if (other && other !== rightPar && gen.get(other) === parGen && parentsBlock.centers.has(other)) {
                 const ox = parentsBlock.centers.get(other)!;
-                if (ox < x1) parentsBlock.centers.set(other, ox + dx1);
+                if (ox < x1 && Math.abs(x1 - ox) <= itemSize + coupleGap + 4) {
+                  parentsBlock.centers.set(other, ox + dx1);
+                }
               }
             }
             for (const efId of dataset.people[rightPar]?.families_as_spouse || []) {
@@ -666,7 +816,9 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
               const other = ef?.partner1 === rightPar ? ef.partner2 : ef?.partner1;
               if (other && other !== leftPar && gen.get(other) === parGen && parentsBlock.centers.has(other)) {
                 const ox = parentsBlock.centers.get(other)!;
-                if (ox > x2) parentsBlock.centers.set(other, ox + dx2);
+                if (ox > x2 && Math.abs(ox - x2) <= itemSize + coupleGap + 4) {
+                  parentsBlock.centers.set(other, ox + dx2);
+                }
               }
             }
             let rowMin = Infinity;
@@ -684,7 +836,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
         coupleAnchorX = (parentsBlock.centers.get(leftPar)! + parentsBlock.centers.get(rightPar)!) / 2;
       } else if (leftPar || rightPar) {
         const single = (leftPar || rightPar)!;
-        parentsBlock = layoutUp(single, false, outerSide);
+        parentsBlock = layoutUp(single, false, outerSide, null, parentFam.id);
         coupleAnchorX = parentsBlock.centers.get(single)!;
       }
 
@@ -714,7 +866,19 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
       return childrenRowBlock;
     };
 
+    const rootSplitHolder: {
+      current: {
+        anchorId: string;
+        leftPar: string;
+        rightPar: string;
+        seamX: number;
+        paternalIds: Set<string>;
+        maternalIds: Set<string>;
+      } | null;
+    } = { current: null };
+
     let compBlock = layoutUp(anchorId, true);
+    const rootSplitRaw = rootSplitHolder.current;
 
     // 4. Attach any remaining unplaced relatives in this component (e.g. spouses' parents on collateral branches)
     let safety = comp.ids.length + 2;
@@ -730,18 +894,27 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
       if (!nextId) nextId = remaining[0];
       const extraBlock = layoutUp(nextId, true);
 
-      // Try placing near its connected neighbor if possible, else cleanly side-by-side
+      // Determine which placed neighbor connects nextId so side separation is respected
+      let neighborId: string | null = null;
       let neighborX: number | null = null;
       for (const nb of adj.get(nextId) || []) {
         if (compBlock.centers.has(nb)) {
+          neighborId = nb;
           neighborX = compBlock.centers.get(nb)!;
           break;
         }
       }
+      const neighborSide: BranchSide =
+        neighborId && rootSplitRaw?.paternalIds.has(neighborId)
+          ? 'paternal'
+          : neighborId && rootSplitRaw?.maternalIds.has(neighborId)
+            ? 'maternal'
+            : 'root';
+
       if (neighborX !== null) {
         const curX = extraBlock.centers.get(nextId)!;
         shiftBlock(extraBlock, neighborX - curX);
-        // Check if it overlaps compBlock at any gen
+        // Check if it overlaps compBlock at any gen OR crosses rootSplitRaw.seamX from the wrong side
         let overlaps = false;
         for (const [g, eMin] of extraBlock.minEdge) {
           const eMax = extraBlock.maxEdge.get(g)!;
@@ -752,12 +925,38 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
             break;
           }
         }
+        if (rootSplitRaw) {
+          const eMinAll = Math.min(...extraBlock.minEdge.values());
+          const eMaxAll = Math.max(...extraBlock.maxEdge.values());
+          if (neighborSide === 'paternal' && eMaxAll > rootSplitRaw.seamX - coupleGap / 2) {
+            overlaps = true;
+          } else if (neighborSide === 'maternal' && eMinAll < rootSplitRaw.seamX + coupleGap / 2) {
+            overlaps = true;
+          }
+        }
         if (!overlaps) {
           absorbBlock(compBlock, extraBlock);
+          if (neighborSide === 'paternal') {
+            for (const eid of extraBlock.centers.keys()) rootSplitRaw?.paternalIds.add(eid);
+          } else if (neighborSide === 'maternal') {
+            for (const eid of extraBlock.centers.keys()) rootSplitRaw?.maternalIds.add(eid);
+          }
           continue;
         }
       }
-      compBlock = mergeSideBySide(compBlock, extraBlock, siblingGap);
+
+      if (neighborSide === 'paternal' && rootSplitRaw) {
+        const compMinAll = Math.min(...compBlock.minEdge.values());
+        const extraMaxAll = Math.max(...extraBlock.maxEdge.values());
+        shiftBlock(extraBlock, compMinAll - branchGap - extraMaxAll);
+        absorbBlock(compBlock, extraBlock);
+        for (const eid of extraBlock.centers.keys()) rootSplitRaw.paternalIds.add(eid);
+      } else {
+        compBlock = mergeSideBySide(compBlock, extraBlock, branchGap, true);
+        if (neighborSide === 'maternal' && rootSplitRaw) {
+          for (const eid of extraBlock.centers.keys()) rootSplitRaw.maternalIds.add(eid);
+        }
+      }
     }
 
     // 5. Final per-generation collision guarantee (strictly preserves left-to-right branch order)
@@ -850,6 +1049,12 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
       const x = orientation === 'top-down' ? primaryPos : secondaryPos;
       const y = orientation === 'top-down' ? secondaryPos : primaryPos;
 
+      const branchSide: BranchSide = rootSplitRaw?.paternalIds.has(pid)
+        ? 'paternal'
+        : rootSplitRaw?.maternalIds.has(pid)
+          ? 'maternal'
+          : 'root';
+
       const node: LayoutPersonNode = {
         id: pid,
         person: dataset.people[pid],
@@ -859,6 +1064,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
         height: cardH,
         generation: g,
         componentId: comp.componentId,
+        branchSide,
       };
       nodes.push(node);
       nodesById[pid] = node;
@@ -882,6 +1088,10 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
       let anchorY = 0;
 
       if (n1 && n2) {
+        const spouseBranchSide: BranchSide =
+          n1.branchSide && n1.branchSide !== 'root' && n1.branchSide === n2.branchSide
+            ? n1.branchSide
+            : 'root';
         if (orientation === 'top-down') {
           const left = n1.x <= n2.x ? n1 : n2;
           const right = n1.x <= n2.x ? n2 : n1;
@@ -911,6 +1121,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
               toPersonId: n2.id,
               d: `M ${x1} ${y1} L ${x2} ${y2}`,
               componentId: comp.componentId,
+              branchSide: spouseBranchSide,
             });
           } else {
             const archY = Math.min(left.y, right.y) - 20;
@@ -926,6 +1137,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
               toPersonId: n2.id,
               d: `M ${c1x} ${left.y} C ${c1x} ${archY}, ${c2x} ${archY}, ${c2x} ${right.y}`,
               componentId: comp.componentId,
+              branchSide: spouseBranchSide,
             });
           }
         } else {
@@ -945,6 +1157,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
             toPersonId: n2.id,
             d: `M ${x1} ${y1} C ${x1} ${anchorY}, ${x2} ${anchorY}, ${x2} ${y2}`,
             componentId: comp.componentId,
+            branchSide: spouseBranchSide,
           });
         }
 
@@ -1009,6 +1222,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
               toPersonId: ch.id,
               d,
               componentId: comp.componentId,
+              branchSide: ch.branchSide,
             });
           }
         } else {
@@ -1045,9 +1259,60 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
               toPersonId: ch.id,
               d,
               componentId: comp.componentId,
+              branchSide: ch.branchSide,
             });
           }
         }
+      }
+    }
+
+    if (orientation === 'top-down' && rootSplitRaw) {
+      const seamX = rootSplitRaw.seamX - compMinPrimary + cursorPrimary;
+      let patMin = Infinity;
+      let patMax = -Infinity;
+      let matMin = Infinity;
+      let matMax = -Infinity;
+      for (const pid of rootSplitRaw.paternalIds) {
+        const n = nodesById[pid];
+        if (!n) continue;
+        patMin = Math.min(patMin, n.x);
+        patMax = Math.max(patMax, n.x + n.width);
+      }
+      for (const mid of rootSplitRaw.maternalIds) {
+        const n = nodesById[mid];
+        if (!n) continue;
+        matMin = Math.min(matMin, n.x);
+        matMax = Math.max(matMax, n.x + n.width);
+      }
+      const pickTopSurname = (ids: Set<string>): string => {
+        const counts = new Map<string, number>();
+        for (const id of ids) {
+          const s = dataset.people[id]?.names?.surname?.trim();
+          if (s) counts.set(s, (counts.get(s) || 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      };
+      const patPerson = dataset.people[rootSplitRaw.leftPar];
+      const matPerson = dataset.people[rootSplitRaw.rightPar];
+      const paternalLabel = patPerson?.names?.surname?.trim() || pickTopSurname(rootSplitRaw.paternalIds);
+      const maternalLabel =
+        matPerson?.names?.maiden?.trim() ||
+        matPerson?.names?.surname?.trim() ||
+        pickTopSurname(rootSplitRaw.maternalIds);
+      if (Number.isFinite(patMax) && Number.isFinite(matMin)) {
+        rootSplits.push({
+          componentId: comp.componentId,
+          anchorId: rootSplitRaw.anchorId,
+          seamX,
+          minY: bMinY,
+          maxY: bMaxY,
+          paternalLabel,
+          maternalLabel,
+          paternalMinX: patMin,
+          paternalMaxX: patMax,
+          maternalMinX: matMin,
+          maternalMaxX: matMax,
+        });
       }
     }
 
@@ -1123,6 +1388,7 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
         }
       );
     }),
+    rootSplits,
     bounds: { width: maxX, height: maxY },
     generationCount: maxGenCount,
     unlinkedCount: soloIds.length,

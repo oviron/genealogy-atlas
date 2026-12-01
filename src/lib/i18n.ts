@@ -41,6 +41,7 @@ export interface Translations {
     rotate: string;
     zoomIn: string;
     zoomOut: string;
+    loadingWorkspace: string;
   };
   stats: {
     people: string;
@@ -97,6 +98,10 @@ export interface Translations {
     lineageActive: string;
     unlinked: string;
     showUnlinked: string;
+    fullTree: string;
+    directAncestors: string;
+    paternalLine: string;
+    maternalLine: string;
   };
   timeline: {
     lifespansMode: string;
@@ -209,6 +214,7 @@ const RU: Translations = {
     rotate: 'Повернуть',
     zoomIn: 'Приблизить',
     zoomOut: 'Отдалить',
+    loadingWorkspace: 'Загрузка архива…',
   },
   stats: {
     people: 'Персон',
@@ -288,6 +294,10 @@ const RU: Translations = {
     lineageActive: 'Подсвечены предки и потомки',
     unlinked: 'Вне связей',
     showUnlinked: 'Показать без связей',
+    fullTree: 'Всё дерево',
+    directAncestors: 'Прямые предки',
+    paternalLine: 'Отцовская ветвь',
+    maternalLine: 'Материнская ветвь',
   },
   timeline: {
     lifespansMode: 'Линии жизни',
@@ -400,6 +410,7 @@ const EN: Translations = {
     rotate: 'Rotate',
     zoomIn: 'Zoom In',
     zoomOut: 'Zoom Out',
+    loadingWorkspace: 'Loading archive…',
   },
   stats: {
     people: 'People',
@@ -479,6 +490,10 @@ const EN: Translations = {
     lineageActive: 'Highlighting direct ancestors & descendants',
     unlinked: 'Unlinked',
     showUnlinked: 'Show unlinked',
+    fullTree: 'Full tree',
+    directAncestors: 'Direct ancestors',
+    paternalLine: 'Paternal branch',
+    maternalLine: 'Maternal branch',
   },
   timeline: {
     lifespansMode: 'Lifespan Ribbons',
