@@ -270,6 +270,10 @@ export function buildMigrationSegments(
   filterPersonId?: string | null,
 ): MigrationSegment[] {
   const byKey = new Map(places.map((p) => [p.key, p]));
+  const byPlaceId = new Map<string, AggregatedPlace>();
+  for (const pl of places) {
+    if (pl.placeRecord?.id) byPlaceId.set(pl.placeRecord.id, pl);
+  }
   const segments: MigrationSegment[] = [];
 
   const targetPeople = filterPersonId && dataset.people[filterPersonId]
@@ -281,19 +285,17 @@ export function buildMigrationSegments(
     type Stop = { placeKey: string; coord: [number, number]; year: number | null; order: number; label: string };
     const stops: Stop[] = [];
 
-    const pushStop = (rawPlace: string | undefined, year: number | null, order: number, label: string) => {
-      if (!rawPlace) return;
-      const key = normalizePlaceKey(rawPlace);
-      const pl = byKey.get(key);
+    const pushStop = (rawPlace: string | undefined, placeId: string | undefined, year: number | null, order: number, label: string) => {
+      const pl = (placeId ? byPlaceId.get(placeId) : undefined) || (rawPlace ? byKey.get(normalizePlaceKey(rawPlace)) : undefined);
       if (!pl?.coord) return;
-      stops.push({ placeKey: key, coord: [pl.coord.lat, pl.coord.lon], year, order, label });
+      stops.push({ placeKey: pl.key, coord: [pl.coord.lat, pl.coord.lon], year, order, label: label || pl.label });
     };
 
-    pushStop(p.birth?.place, extractYear(p.birth?.date), 0, p.birth?.place || '');
+    pushStop(p.birth?.place, p.birth?.place_id, extractYear(p.birth?.date), 0, p.birth?.place || '');
     (p.events || []).forEach((ev, idx) => {
-      pushStop(ev.place, extractYear(ev.date), 10 + idx, ev.place || '');
+      pushStop(ev.place, ev.place_id, extractYear(ev.date), 10 + idx, ev.place || '');
     });
-    pushStop(p.death?.place, extractYear(p.death?.date), 900, p.death?.place || '');
+    pushStop(p.death?.place, p.death?.place_id, extractYear(p.death?.date), 900, p.death?.place || '');
 
     stops.sort((a, b) => {
       if (a.year !== null && b.year !== null && a.year !== b.year) return a.year - b.year;
