@@ -37,7 +37,9 @@ import { ImportModal, extractDroppedFiles } from './components/ImportModal';
 import { CommandSearch } from './components/CommandSearch';
 
 export function App() {
-  const [rawDataset, setRawDataset] = useState<AtlasDataset | null>(null);
+  const [rawDataset, setRawDataset] = useState<AtlasDataset | null>(() =>
+    import.meta.env.DEV ? null : createDemoDataset(),
+  );
   const [locale, setLocale] = useState<Locale>(() => detectLocaleFromConfig());
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -46,8 +48,12 @@ export function App() {
   const [privacyMode, setPrivacyMode] = useState(false);
 
   const [view, setView] = useState<AtlasView>('tree');
-  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-  const [selectionHistory, setSelectionHistory] = useState<string[]>([]);
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(() =>
+    import.meta.env.DEV ? null : 'P0009',
+  );
+  const [selectionHistory, setSelectionHistory] = useState<string[]>(() =>
+    import.meta.env.DEV ? [] : ['P0009'],
+  );
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [lineageRootId, setLineageRootId] = useState<string | null>(null);
   const [kinshipStartId, setKinshipStartId] = useState<string | null>(null);
@@ -72,6 +78,7 @@ export function App() {
 
   // Check if a local genkit workspace was mounted via GENKIT_WORKSPACE env var before falling back to demo
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     let cancelled = false;
     loadFromLocalWorkspaceEndpoint()
       .then((localDs) => {

@@ -2,8 +2,29 @@
   "name": "genealogy-atlas",
   "version": "0.1.0",
   "private": false,
-  "description": "Open-source, privacy-first, client-side interactive web atlas for evidence-first genealogy workspaces (genkit canonical format & GEDCOM 5.5.1).",
+  "description": "Privacy-first, 100% client-side interactive web atlas for evidence-first genealogy workspaces (genealogy-agent-kit canonical format & GEDCOM 5.5.1).",
   "license": "MIT",
+  "homepage": "https://oviron.github.io/genealogy-atlas/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oviron/genealogy-atlas.git"
+  },
+  "bugs": {
+    "url": "https://github.com/oviron/genealogy-atlas/issues"
+  },
+  "keywords": [
+    "genealogy",
+    "family-tree",
+    "gedcom",
+    "family-history",
+    "archival-research",
+    "privacy-first",
+    "client-side",
+    "genealogy-agent-kit"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
