@@ -165,7 +165,7 @@ export function ArchiveView({
                       <img
                         src={portrait}
                         alt=""
-                        className="w-12 h-14 rounded-xl object-cover border border-[var(--border)] shrink-0"
+                        className="w-12 h-14 rounded-xl object-cover object-top border border-[var(--border)] shrink-0"
                       />
                     ) : (
                       <div className="w-12 h-12 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border)] flex items-center justify-center font-serif-editorial font-semibold text-sm text-[var(--ink-secondary)] shrink-0">

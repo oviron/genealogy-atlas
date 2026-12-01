@@ -27,9 +27,9 @@ export function GalleryView({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allMedia.filter((item) => {
-      if (filterKind === 'portrait' && item.kind !== 'portrait' && item.kind !== 'media') return false;
+      if (filterKind === 'portrait' && item.kind !== 'portrait') return false;
       if (filterKind === 'crop' && item.kind !== 'crop') return false;
-      if (filterKind === 'original' && item.kind !== 'original') return false;
+      if (filterKind === 'original' && !['original', 'document', 'grave', 'media'].includes(item.kind)) return false;
       if (!q) return true;
       const peopleNames = item.personIds.map((pid) => getShortName(dataset.people[pid])).join(' ');
       return `${item.title} ${item.path} ${item.entryId || ''} ${peopleNames}`.toLowerCase().includes(q);

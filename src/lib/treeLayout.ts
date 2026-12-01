@@ -236,8 +236,8 @@ export function computeTreeLayout(dataset: AtlasDataset, options: TreeLayoutOpti
   const density: TreeDensity = options.density || 'detailed';
   const showUnlinked = options.showUnlinked ?? true;
 
-  const cardW = density === 'compact' ? 196 : 236;
-  const cardH = density === 'compact' ? 68 : 92;
+  const cardW = density === 'compact' ? 204 : 256;
+  const cardH = density === 'compact' ? 70 : 104;
   const itemSize = orientation === 'top-down' ? cardW : cardH;
   const coupleGap = 44;
   const siblingGap = 32;

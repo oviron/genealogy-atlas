@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDemoDataset } from '../src/lib/demoData';
 import { extractYear, formatDate, parseDate } from '../src/lib/dates';
 import { applyPrivacyRedaction, isLivingOrUnknown } from '../src/lib/privacy';
-import { parseGedcom, parseJsonBundle, exportPortableJson } from '../src/lib/loaders';
+import { parseGedcom, parseJsonBundle, exportPortableJson, getPrimaryPortraitUrl } from '../src/lib/loaders';
 import { computeTreeLayout } from '../src/lib/treeLayout';
 import { extractRecurringFanAssociates, findKinshipPath, getDirectLineage } from '../src/lib/kinship';
 import { buildGeocodeCandidates, buildMigrationSegments, extractPlaces } from '../src/lib/places';
@@ -101,6 +101,37 @@ describe('loaders & GEDCOM', () => {
     expect(ds.families.F1.children).toEqual(['I3']);
     expect(ds.families.F1.marriage?.place).toBe('Nikolsky Parish');
     expect(ds.sources.S1.title).toBe('Metric Book 1871');
+  });
+
+  it('resolves human portraits from linked entry.files while ignoring document scans and graves', () => {
+    const ds = parseJsonBundle(
+      {
+        config: { title: 'Portrait Test' },
+        people: {
+          P1: { id: 'P1', names: { given: 'Vasily' }, source_entries: ['E-1'], media: [] },
+          P2: { id: 'P2', names: { given: 'Lazar' }, media: [{ path: 'sources/1808-metric_crop.jpg', title: 'Метрика 1808' }] },
+        },
+        families: {},
+        entries: {
+          'E-1': {
+            id: 'E-1',
+            mentions: [{ person_id: 'P1', name_as_written: 'Vasily' }],
+            files: [
+              { path: 'sources/1927-cert.jpg', kind: 'document', title: '1927: удостоверение' },
+              { path: 'sources/1918-vasily-portrait.jpg', kind: 'portrait', title: '1918: портрет' },
+            ],
+          },
+        },
+        mediaUrls: {
+          'sources/1927-cert.jpg': 'blob:cert',
+          'sources/1918-vasily-portrait.jpg': 'blob:portrait',
+          'sources/1808-metric_crop.jpg': 'blob:metric',
+        },
+      },
+      'portrait.json',
+    );
+    expect(getPrimaryPortraitUrl(ds, ds.people.P1)).toBe('blob:portrait');
+    expect(getPrimaryPortraitUrl(ds, ds.people.P2)).toBeNull();
   });
 });
 

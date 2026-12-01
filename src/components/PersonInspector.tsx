@@ -31,7 +31,7 @@ import type { AtlasDataset, Entry, Locale, Person, ResolvedMediaItem } from '../
 import { extractYear, formatDate, formatYearSpan, getDisplayName, getInitials, parseDate } from '../lib/dates';
 import { getTranslations } from '../lib/i18n';
 import { getPersonRelations } from '../lib/kinship';
-import { getPrimaryPortraitUrl, resolveMediaUrl } from '../lib/loaders';
+import { classifyMediaKind, getPrimaryPortraitUrl, resolveMediaUrl } from '../lib/loaders';
 import { ConfidenceBadge, getHypothesisStatusStyle } from './ConfidenceBadge';
 
 interface PersonInspectorProps {
@@ -139,7 +139,7 @@ export function PersonInspector({
         path: m.path,
         url: resolveMediaUrl(dataset, m.path),
         title: m.title || m.path.split('/').pop() || m.path,
-        kind: m.kind === 'portrait' ? 'portrait' : 'media',
+        kind: classifyMediaKind(m),
         personIds: [person.id],
         isPdf: m.path.toLowerCase().endsWith('.pdf'),
       });
@@ -153,7 +153,7 @@ export function PersonInspector({
           path: f.path,
           url: resolveMediaUrl(dataset, f.path),
           title: f.title || `${entry.id} · ${f.path.split('/').pop()}`,
-          kind: f.kind === 'crop' ? 'crop' : 'original',
+          kind: classifyMediaKind(f),
           personIds: [person.id],
           entryId: entry.id,
           sourceId: entry.source_id,
@@ -250,7 +250,7 @@ export function PersonInspector({
               }}
               className="w-20 h-24 rounded-xl overflow-hidden shrink-0 border border-[var(--border-strong)] shadow-sm hover:scale-[1.03] transition cursor-pointer bg-[var(--bg-subtle)]"
             >
-              <img src={portraitUrl} alt={fullName} className="w-full h-full object-cover" />
+              <img src={portraitUrl} alt={fullName} className="w-full h-full object-cover object-top" />
             </button>
           ) : (
             <div className="w-16 h-16 rounded-2xl shrink-0 flex items-center justify-center font-serif-editorial text-xl font-semibold border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">

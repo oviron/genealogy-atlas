@@ -757,6 +757,32 @@ export function resolveMediaUrl(dataset: AtlasDataset, rawPath: string | undefin
   return null;
 }
 
+const NON_PORTRAIT_RE = /(grave|могил|плит|памятник|метрик|ревиз|список|карточк|удостовер|паспорт|афиш|справоч|домовая|выписк|наград|_crop\.|_page\.|titul)/i;
+const PORTRAIT_HINT_RE = /(portrait|портрет|фотопортрет|аватар|\bphoto\b)/i;
+
+export function classifyMediaKind(m: MediaRef): ResolvedMediaItem['kind'] {
+  const k = (m.kind || '').toLowerCase();
+  if (k === 'portrait') return 'portrait';
+  if (k === 'grave') return 'grave';
+  if (k === 'crop') return 'crop';
+  if (k === 'document') return 'document';
+  const norm = normalizeRelPath(m.path).toLowerCase();
+  const title = (m.title || '').toLowerCase();
+  if (/grave|могил|плит|памятник|серафимовск/i.test(norm) || /могил|плит|памятник|серафимовск/i.test(title)) {
+    return 'grave';
+  }
+  if (PORTRAIT_HINT_RE.test(norm) || PORTRAIT_HINT_RE.test(title)) {
+    if (!NON_PORTRAIT_RE.test(norm) && !NON_PORTRAIT_RE.test(title)) return 'portrait';
+  }
+  if (norm.includes('_crop.')) return 'crop';
+  if (k === 'original') return 'original';
+  return 'document';
+}
+
+export function isPortraitMedia(m: MediaRef): boolean {
+  return classifyMediaKind(m) === 'portrait';
+}
+
 export function collectAllMedia(dataset: AtlasDataset): ResolvedMediaItem[] {
   const byPath = new Map<string, ResolvedMediaItem>();
 
@@ -773,8 +799,9 @@ export function collectAllMedia(dataset: AtlasDataset): ResolvedMediaItem[] {
       if (!existing.sourceId && item.sourceId) existing.sourceId = item.sourceId;
       if (!existing.dateLabel && item.dateLabel) existing.dateLabel = item.dateLabel;
       if (existing.year == null && item.year != null) existing.year = item.year;
-      if (item.kind === 'crop' && existing.kind === 'media') existing.kind = 'crop';
       if (item.kind === 'portrait') existing.kind = 'portrait';
+      else if (item.kind === 'grave' && existing.kind !== 'portrait') existing.kind = 'grave';
+      else if (item.kind === 'crop' && (existing.kind === 'media' || existing.kind === 'document')) existing.kind = 'crop';
     }
   };
 
@@ -783,17 +810,12 @@ export function collectAllMedia(dataset: AtlasDataset): ResolvedMediaItem[] {
       const m = person.media![i];
       if (!m?.path) continue;
       const norm = normalizeRelPath(m.path);
-      const isCrop = norm.toLowerCase().includes('_crop');
-      const isPortrait =
-        m.kind === 'portrait' ||
-        /portrait|photo|foto|фото|портрет/i.test(m.title || '') ||
-        /portrait|photo/i.test(norm);
       upsert({
         id: `PM-${person.id}-${i}`,
         path: norm,
         url: resolveMediaUrl(dataset, norm),
         title: m.title || norm.split('/').pop() || norm,
-        kind: isPortrait ? 'portrait' : isCrop ? 'crop' : 'media',
+        kind: classifyMediaKind(m),
         personIds: [person.id],
         isPdf: norm.toLowerCase().endsWith('.pdf'),
       });
@@ -809,18 +831,12 @@ export function collectAllMedia(dataset: AtlasDataset): ResolvedMediaItem[] {
       const f = entry.files![i];
       if (!f?.path) continue;
       const norm = normalizeRelPath(f.path);
-      const kind: ResolvedMediaItem['kind'] =
-        f.kind === 'crop' || norm.toLowerCase().includes('_crop')
-          ? 'crop'
-          : f.kind === 'original'
-            ? 'original'
-            : 'media';
       upsert({
         id: `EF-${entry.id}-${i}`,
         path: norm,
         url: resolveMediaUrl(dataset, norm),
         title: f.title || `${entry.id} — ${norm.split('/').pop() || norm}`,
-        kind,
+        kind: classifyMediaKind(f),
         personIds: mentionedPids,
         entryId: entry.id,
         sourceId: entry.source_id,
@@ -839,25 +855,53 @@ export function collectAllMedia(dataset: AtlasDataset): ResolvedMediaItem[] {
   });
 }
 
+/**
+ * Returns a human portrait URL for avatar display on Tree/Directory/Dossier.
+ * Checks both person.media AND linked entry.files, strictly ignoring archival document scans
+ * and gravestone plaques so ancestors without portraits render crisp monograms instead of illegible pages.
+ */
 export function getPrimaryPortraitUrl(dataset: AtlasDataset, person: Person): string | null {
   if (person.redacted) return null;
-  const media = person.media || [];
-  // Prefer explicitly titled portrait / photo, then first non-pdf image
-  const ordered = [...media].sort((a, b) => {
-    const score = (m: MediaRef) => {
-      if (m.kind === 'portrait') return 0;
-      if (/portrait|photo|фото|портрет/i.test(m.title || '') || /portrait|photo/i.test(m.path)) return 1;
-      if (!m.path.toLowerCase().includes('_crop')) return 2;
-      return 3;
-    };
-    return score(a) - score(b);
-  });
-  for (const m of ordered) {
+
+  const candidates: MediaRef[] = [];
+  for (const m of person.media || []) {
+    if (m?.path) candidates.push(m);
+  }
+  const seenEntries = new Set<string>(person.source_entries || []);
+  for (const e of Object.values(dataset.entries)) {
+    if ((e.mentions || []).some((m) => m.person_id === person.id)) {
+      seenEntries.add(e.id);
+    }
+  }
+  for (const eid of seenEntries) {
+    const e = dataset.entries[eid];
+    for (const f of e?.files || []) {
+      if (f?.path) candidates.push(f);
+    }
+  }
+
+  for (const m of candidates) {
     if (m.path.toLowerCase().endsWith('.pdf')) continue;
+    if (!isPortraitMedia(m)) continue;
     const url = resolveMediaUrl(dataset, m.path);
     if (url) return url;
   }
   return null;
+}
+
+export function countPersonMedia(dataset: AtlasDataset, person: Person): number {
+  if (person.redacted) return 0;
+  const paths = new Set<string>();
+  for (const m of person.media || []) {
+    if (m?.path) paths.add(normalizeRelPath(m.path));
+  }
+  for (const eid of person.source_entries || []) {
+    const e = dataset.entries[eid];
+    for (const f of e?.files || []) {
+      if (f?.path) paths.add(normalizeRelPath(f.path));
+    }
+  }
+  return paths.size;
 }
 
 export function collectTimelineItems(dataset: AtlasDataset, locale: 'ru' | 'en'): TimelineItem[] {

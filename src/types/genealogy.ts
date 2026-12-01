@@ -299,7 +299,7 @@ export interface ResolvedMediaItem {
   path: string;
   url: string | null;
   title: string;
-  kind: 'portrait' | 'crop' | 'original' | 'media';
+  kind: 'portrait' | 'grave' | 'crop' | 'document' | 'original' | 'media';
   personIds: string[];
   entryId?: string;
   sourceId?: string;

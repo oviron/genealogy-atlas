@@ -18,7 +18,7 @@ import type { AtlasDataset, Locale } from '../types/genealogy';
 import { formatYearSpan, getDisplayName, getInitials, getShortName } from '../lib/dates';
 import { getTranslations } from '../lib/i18n';
 import { findKinshipPath, getDirectLineage, type KinshipPathResult } from '../lib/kinship';
-import { getPrimaryPortraitUrl } from '../lib/loaders';
+import { countPersonMedia, getPrimaryPortraitUrl } from '../lib/loaders';
 import {
   computeTreeLayout,
   type TreeDensity,
@@ -543,7 +543,23 @@ export function TreeView({
           const portrait = getPrimaryPortraitUrl(dataset, p);
           const years = formatYearSpan(p, locale);
           const entryCount = (p.source_entries || []).length;
-          const mediaCount = (p.media || []).length;
+          const mediaCount = countPersonMedia(dataset, p);
+
+          // Crisp 2-line name formatting: Given + Surname on Line 1 (so surname is NEVER truncated!),
+          // Patronymic + maiden name on Line 2. If no surname (18th c.), Given + Patronymic on Line 1.
+          const primaryName = p.redacted
+            ? getDisplayName(p)
+            : p.names?.surname
+              ? [p.names.given, p.names.surname].filter(Boolean).join(' ')
+              : getDisplayName(p);
+          const secondaryNameParts: string[] = [];
+          if (!p.redacted && p.names?.surname && p.names?.patronymic) {
+            secondaryNameParts.push(p.names.patronymic);
+          }
+          if (!p.redacted && p.names?.maiden) {
+            secondaryNameParts.push(locale === 'ru' ? `ур. ${p.names.maiden}` : `née ${p.names.maiden}`);
+          }
+          const secondaryName = secondaryNameParts.join(' · ');
 
           return (
             <button
@@ -582,10 +598,14 @@ export function TreeView({
               <div className="w-1.5 shrink-0" style={{ backgroundColor: confStyle.dot }} />
 
               <div className="flex-1 min-w-0 px-2.5 py-2 flex items-center gap-2.5">
-                {/* Avatar / portrait */}
+                {/* Avatar / vintage portrait */}
                 {portrait ? (
-                  <div className="w-10 h-12 rounded-lg overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--bg-subtle)]">
-                    <img src={portrait} alt="" className="w-full h-full object-cover" />
+                  <div
+                    className={`rounded-lg overflow-hidden shrink-0 border border-[var(--border-strong)] bg-[var(--bg-subtle)] shadow-xs ${
+                      density === 'compact' ? 'w-9 h-11' : 'w-11 h-14'
+                    }`}
+                  >
+                    <img src={portrait} alt="" className="w-full h-full object-cover object-top" />
                   </div>
                 ) : (
                   <div
@@ -604,12 +624,12 @@ export function TreeView({
                     }`}
                     title={getDisplayName(p)}
                   >
-                    {density === 'compact' ? getShortName(p) : getDisplayName(p)}
+                    {primaryName}
                   </div>
 
-                  {density === 'detailed' && p.names?.maiden && !p.redacted && (
-                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
-                      ({p.names.maiden})
+                  {density === 'detailed' && secondaryName && (
+                    <div className="text-[11.5px] text-[var(--ink-secondary)] truncate leading-snug mt-0.5">
+                      {secondaryName}
                     </div>
                   )}
 

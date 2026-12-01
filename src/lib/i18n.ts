@@ -575,8 +575,12 @@ export function formatMediaKind(kind: string, locale: Locale): string {
     switch (kind) {
       case 'portrait':
         return 'портрет';
+      case 'grave':
+        return 'памятник';
       case 'crop':
         return 'кроп';
+      case 'document':
+        return 'документ';
       case 'original':
         return 'скан';
       default:
