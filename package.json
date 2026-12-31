@@ -23,7 +23,7 @@
     "genealogy-agent-kit"
   ],
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.12.0"
   },
   "type": "module",
   "scripts": {

@@ -86,7 +86,7 @@ flowchart LR
 
 Откройте **[oviron.github.io/genealogy-atlas](https://oviron.github.io/genealogy-atlas/)** и перетащите в окно папку проекта `genkit`, `.zip`, `.ged`, `.json` или `tree.html`. Все файлы разбираются локально в памяти вкладки.
 
-### 2. Локальный запуск (Node.js 20+)
+### 2. Локальный запуск (Node.js 22.12+)
 
 ```sh
 git clone https://github.com/oviron/genealogy-atlas.git

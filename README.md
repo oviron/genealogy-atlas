@@ -86,7 +86,7 @@ flowchart LR
 
 Visit **[oviron.github.io/genealogy-atlas](https://oviron.github.io/genealogy-atlas/)** and drag-and-drop your `genkit` workspace folder, `.zip`, `.ged`, `.json`, or `tree.html` onto the window. Everything runs inside your browser tab.
 
-### 2. Run Locally (Node.js 20+)
+### 2. Run Locally (Node.js 22.12+)
 
 ```sh
 git clone https://github.com/oviron/genealogy-atlas.git
